@@ -33,6 +33,10 @@ describe("buildRules", () => {
     expect(text({ ...base, require_full_card: true })).toContain("Only full cards");
     expect(text(base)).not.toContain("Only full cards");
   });
+  it("explains the full-card submit rule only when on", () => {
+    expect(text({ ...base, submit_requires_full_card: true })).toContain("only submit once all 24 squares are confirmed");
+    expect(text(base)).not.toContain("only submit once");
+  });
   it("mentions early submission for time tie-breaks", () => {
     expect(text(base)).toContain("submitting early helps");
   });

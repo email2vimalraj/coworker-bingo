@@ -44,6 +44,7 @@ export default function EditSession() {
             domainsText: (row.allowed_email_domains ?? []).join(", "),
             linesToWin: String(row.lines_to_win ?? 1),
             allowUsername: row.allow_username_claims ?? true,
+            submitFullCard: row.submit_requires_full_card ?? true,
           });
         }
       } catch (e) {

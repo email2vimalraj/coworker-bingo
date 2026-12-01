@@ -20,6 +20,7 @@ export interface SessionRow {
   allowed_email_domains: string[];
   lines_to_win: number;
   allow_username_claims: boolean;
+  submit_requires_full_card: boolean;
   /** Show the live Top 10 on the Present screen during the game (0017). */
   present_show_leaderboard?: boolean;
   /** When the host revealed the winners (0018). Null until then. */
@@ -54,6 +55,8 @@ export interface PollSession {
   lines_to_win: number;
   require_full_card: boolean;
   allow_username_claims: boolean;
+  /** Submit only allowed with 24 confirmed squares (0019). */
+  submit_requires_full_card: boolean;
   paused: boolean;
   paused_at: string | null;
   /** Ended and the host has revealed the results (or the Top 10 option is on). While false, `result` is null. */

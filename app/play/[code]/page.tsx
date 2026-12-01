@@ -21,6 +21,7 @@ import { formatDuration, useCountdown } from "@/lib/useCountdown";
 import { ordinal } from "@/lib/format";
 import { cellsInCompletedLines } from "@/lib/lines";
 import type { BoardCell } from "@/lib/supabase/types";
+import { canSubmit, submitHint } from "@/lib/submit";
 
 export default function PlayPage() {
   const { sessionCode, token, data, offset, refresh } = usePlayer();
@@ -88,6 +89,10 @@ export default function PlayPage() {
       return () => window.clearTimeout(id);
     }
   }, [board]);
+
+  const submitInput = { confirmed: me.correct, requiresFullCard: session.submit_requires_full_card };
+  const submitAllowed = canSubmit(submitInput);
+  const blockedHint = submitHint(submitInput);
 
   const selectedCell: BoardCell | undefined = board.find((c) => c.cell_index === selected);
 
@@ -276,7 +281,7 @@ export default function PlayPage() {
         {!submitted && !timeUp ? (
           <div className="space-y-2 px-1">
             {submitError ? <ErrorBox>{submitError}</ErrorBox> : null}
-            {confirming ? (
+            {confirming && submitAllowed ? (
               <Card className="space-y-3 border-accent">
                 <p className="font-semibold">
                   Submit your board with {me.correct}/24 squares? You can&apos;t change it afterwards.
@@ -291,9 +296,21 @@ export default function PlayPage() {
                 </div>
               </Card>
             ) : (
-              <Button className="w-full" onClick={() => setConfirming(true)}>
-                Submit board
-              </Button>
+              <>
+                <Button
+                  className="w-full"
+                  disabled={!submitAllowed}
+                  aria-describedby={blockedHint ? "submit-hint" : undefined}
+                  onClick={() => setConfirming(true)}
+                >
+                  Submit board
+                </Button>
+                {blockedHint ? (
+                  <p id="submit-hint" className="text-center text-sm text-slate-600">
+                    {blockedHint}
+                  </p>
+                ) : null}
+              </>
             )}
           </div>
         ) : null}

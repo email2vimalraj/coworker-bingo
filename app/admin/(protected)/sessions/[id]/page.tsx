@@ -276,6 +276,7 @@ export default function SessionDashboard() {
               ? `Email domains: ${describeDomains(session.allowed_email_domains)}`
               : "Any email domain can join"}
             {" "}&middot; {session.allow_username_claims === false ? "Squares by code or QR only" : "Squares by code, QR, username or email"}
+            {" "}&middot; {session.submit_requires_full_card === false ? "Submit any time" : "Submit needs a full card"}
           </p>
           <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-2">
             <input

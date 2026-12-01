@@ -62,6 +62,7 @@ export interface SessionPayload {
   p_prompts: string[];
   p_lines_to_win: number;
   p_allow_username_claims: boolean;
+  p_submit_requires_full_card: boolean;
 }
 
 export interface SessionFormValues {
@@ -75,6 +76,7 @@ export interface SessionFormValues {
   domainsText: string;
   linesToWin: string;
   allowUsername: boolean;
+  submitFullCard: boolean;
 }
 
 export const DEFAULT_FORM_VALUES: SessionFormValues = {
@@ -88,6 +90,7 @@ export const DEFAULT_FORM_VALUES: SessionFormValues = {
   domainsText: "",
   linesToWin: "1",
   allowUsername: true,
+  submitFullCard: true,
 };
 
 export function SessionForm({
@@ -118,6 +121,7 @@ export function SessionForm({
   const [domainsText, setDomainsText] = useState(initial.domainsText);
   const [linesToWin, setLinesToWin] = useState(initial.linesToWin);
   const [allowUsername, setAllowUsername] = useState(initial.allowUsername);
+  const [submitFullCard, setSubmitFullCard] = useState(initial.submitFullCard);
   const [errors, setErrors] = useState<string[]>([]);
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -182,6 +186,7 @@ export function SessionForm({
         p_prompts: trimmed,
         p_lines_to_win: mode === "lines" && lines !== null ? lines : 1,
         p_allow_username_claims: allowUsername,
+        p_submit_requires_full_card: submitFullCard,
       });
     } catch (err) {
       setServerError(friendlyError(err));
@@ -231,6 +236,15 @@ export function SessionForm({
             <span className="block font-semibold">Players can fill a square by typing a coworker&apos;s username or email</span>
             <span className="block text-sm text-slate-600">
               When off, players can only scan a QR code or type a player code (like QX7-4PM).
+            </span>
+          </span>
+        </label>
+        <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border-2 border-slate-200 p-3">
+          <input type="checkbox" className="mt-1 h-5 w-5 accent-indigo-600" checked={submitFullCard} onChange={(e) => setSubmitFullCard(e.target.checked)} />
+          <span>
+            <span className="block font-semibold">Players can submit only when all 24 squares are confirmed</span>
+            <span className="block text-sm text-slate-600">
+              Stops players locking a half-filled board by accident. When off, players can submit at any time.
             </span>
           </span>
         </label>

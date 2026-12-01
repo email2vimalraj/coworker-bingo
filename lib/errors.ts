@@ -3,6 +3,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   EMAIL_TAKEN: "This email has already joined this session.",
   SESSION_NOT_FOUND: "We couldn't find that session. Check the code and try again.",
   SESSION_ENDED: "This session has already ended.",
+  CARD_INCOMPLETE: "Fill all 24 squares before submitting.",
   NOT_LIVE: "The game hasn't started yet. Wait for the host to start it.",
   NOT_ENDED: "The game hasn't ended yet. You can reveal the winners once time is up.",
   TIME_UP: "Time's up! The game is over.",

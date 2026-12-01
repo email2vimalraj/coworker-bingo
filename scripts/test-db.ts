@@ -109,7 +109,8 @@ async function main() {
   // --- create session
   const prompts = Array.from({ length: 24 }, (_, i) => `Prompt ${i + 1}`);
   const create = (p: string[]) =>
-    rpc("create_session", ["Test game", 600, "correct_then_time", false, 3, 5, p]);
+    // submit_requires_full_card = false here: the early tests submit partial boards (0019 has its own section).
+    rpc("create_session", ["Test game", 600, "correct_then_time", false, 3, 5, p, [], 1, true, false]);
   const sess = await as("authenticated", ADMIN, async () => {
     await expectErr("PROMPT_COUNT", create(prompts.slice(0, 23)));
     return create(prompts);
@@ -163,7 +164,7 @@ async function main() {
   assert.deepEqual(Object.keys(live).sort(), ["board", "incoming", "me", "result", "server_now", "session"]);
   assert.deepEqual(
     Object.keys(live.session).sort(),
-    ["allow_username_claims", "code", "duration_seconds", "ends_at", "lines_to_win", "max_squares_per_coworker", "name", "paused", "paused_at", "ranking_mode", "require_full_card", "results_revealed", "started_at", "status", "winners_count"],
+    ["allow_username_claims", "code", "duration_seconds", "ends_at", "lines_to_win", "max_squares_per_coworker", "name", "paused", "paused_at", "ranking_mode", "require_full_card", "results_revealed", "started_at", "status", "submit_requires_full_card", "winners_count"],
   );
   assert.deepEqual(Object.keys(live.me).sort(), ["correct", "full_name", "id", "lines", "player_code", "submitted_at", "username"]);
   assert.equal(live.me.username, "alice");
@@ -416,7 +417,7 @@ async function main() {
     const anonTbl = await q("select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and (has_table_privilege('anon', c.oid, 'select,insert,update,delete') or exists (select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and has_column_privilege('anon', c.oid, a.attnum, 'select')))");
     assert.deepEqual(anonTbl, []);
     // admin RPCs and internals are not executable by anon / public
-    const adminFns = ["create_session(text,int,ranking_mode,boolean,int,int,text[],text[],int,boolean)", "_bingo_lines()", "_elapsed_at(uuid,timestamptz)", "pause_session(uuid)", "resume_session(uuid)", "extend_session(uuid,int)", "_paused_seconds(uuid,timestamptz,timestamptz)", "_claim_expired(uuid,timestamptz)", "admin_sessions()", "_normalize_domains(text[])", "update_session(uuid,text,int,ranking_mode,boolean,int,int,text[],text[],int,boolean)", "start_session(uuid)", "end_session(uuid)", "session_leaderboard(uuid)", "session_activity(uuid,int)", "server_now()", "_leaderboard(uuid)", "is_admin()"];
+    const adminFns = ["create_session(text,int,ranking_mode,boolean,int,int,text[],text[],int,boolean,boolean)", "_bingo_lines()", "_elapsed_at(uuid,timestamptz)", "pause_session(uuid)", "resume_session(uuid)", "extend_session(uuid,int)", "_paused_seconds(uuid,timestamptz,timestamptz)", "_claim_expired(uuid,timestamptz)", "admin_sessions()", "_normalize_domains(text[])", "update_session(uuid,text,int,ranking_mode,boolean,int,int,text[],text[],int,boolean,boolean)", "start_session(uuid)", "end_session(uuid)", "session_leaderboard(uuid)", "session_activity(uuid,int)", "server_now()", "_leaderboard(uuid)", "is_admin()"];
     for (const f of adminFns) {
       const r = await q("select has_function_privilege('anon', $1::regprocedure, 'execute') as a, has_function_privilege('public', $1::regprocedure, 'execute') as p", [f]);
       assert.deepEqual(r[0], { a: false, p: false }, f);
@@ -959,7 +960,7 @@ async function main() {
   {
     const admin = <T,>(fn: () => Promise<T>) => as("authenticated", ADMIN, fn);
     const anon = <T,>(fn: () => Promise<T>) => as("anon", null, fn);
-    const ps = await admin(() => rpc("create_session", ["Pausable", 600, "correct_then_time", false, 3, 24, prompts]));
+    const ps = await admin(() => rpc("create_session", ["Pausable", 600, "correct_then_time", false, 3, 24, prompts, [], 1, true, false]));
     const psid = ps.id as string;
     const pj = async (n: string) => anon(() => rpc("join_session", [ps.code, n, `${n.toLowerCase()}@pause.io`]) as unknown as Promise<Joined>);
     const [X, Y, Z] = [await pj("Xp"), await pj("Yp"), await pj("Zp")];
@@ -1259,6 +1260,69 @@ async function main() {
     await q("update sessions set results_revealed_at = coalesce(ended_at, ends_at, now()) where effective_status(sessions) = 'ended'");
     assert.ok((await q("select results_revealed_at from sessions where id=$1", [rs.id]))[0].results_revealed_at);
     ok("0018 backfill: ended sessions are marked revealed");
+  }
+
+  // submit only with a full card (0019)
+  {
+    const mkPlayer = (c: string, n: string) =>
+      as("anon", null, () => rpc("join_session", [c, n, `${n.toLowerCase().replace(/\W/g, "")}@full.test`]) as unknown as Promise<Joined>);
+    const pollOf = (j: Joined) => as("anon", null, () => rpc("player_poll", [j.player_token]) as unknown as Promise<Poll>);
+    const admin = <T,>(fn: () => Promise<T>) => as("authenticated", ADMIN, fn);
+    const cells = Array.from({ length: 25 }, (_, i) => i).filter((i) => i !== 12);
+    const fill = async (who: Joined, helper: Joined, n: number, confirm = true) => {
+      for (const cell of cells.slice(0, n)) {
+        const cl = await as("anon", null, () => rpc("create_claim", [who.player_token, cell, helper.player_code]) as unknown as Promise<{ claim_id: string }>);
+        if (confirm) await as("anon", null, () => rpc("respond_claim", [helper.player_token, cl.claim_id, true]));
+      }
+    };
+    const submit = (j: Joined) => as("anon", null, () => rpc("submit_board", [j.player_token]) as unknown as Promise<{ correct: number }>);
+
+    // default is on; 7-arg create (old callers) still works; create stores the flag
+    const on = await admin(() => rpc("create_session", ["Full on", 600, "correct_then_time", false, 1, 24, prompts]));
+    assert.equal((await q("select submit_requires_full_card as v from sessions where id=$1", [on.id]))[0].v, true);
+    const off = await admin(() => rpc("create_session", ["Full off", 600, "correct_then_time", false, 1, 24, prompts, [], 1, true, false]));
+    assert.equal((await q("select submit_requires_full_card as v from sessions where id=$1", [off.id]))[0].v, false);
+    // update_session stores it in the lobby (and defaults to true when omitted)
+    await admin(async () => {
+      await rpc("update_session", [off.id, "Full off", 600, "correct_then_time", false, 1, 24, [], prompts, 1, true, true]);
+      assert.equal((await q("select submit_requires_full_card as v from sessions where id=$1", [off.id]))[0].v, true);
+      await rpc("update_session", [off.id, "Full off", 600, "correct_then_time", false, 1, 24, [], prompts, 1, true, false]);
+      assert.equal((await q("select submit_requires_full_card as v from sessions where id=$1", [off.id]))[0].v, false);
+      await rpc("update_session", [off.id, "Full off", 600, "correct_then_time", false, 1, 24, [], prompts]);
+      assert.equal((await q("select submit_requires_full_card as v from sessions where id=$1", [off.id]))[0].v, true);
+      await rpc("update_session", [off.id, "Full off", 600, "correct_then_time", false, 1, 24, [], prompts, 1, true, false]);
+    });
+
+    const a = await mkPlayer(on.code as string, "Full A");
+    const h = await mkPlayer(on.code as string, "Full Helper");
+    const o = await mkPlayer(off.code as string, "Full Off");
+    const oh = await mkPlayer(off.code as string, "Full Off Helper");
+    await admin(async () => {
+      await rpc("start_session", [on.id]);
+      await rpc("start_session", [off.id]);
+    });
+    assert.equal((await pollOf(a)).session.submit_requires_full_card, true);
+    assert.equal((await pollOf(o)).session.submit_requires_full_card, false);
+
+    // 23 confirmed + 1 pending: pending doesn't count
+    await fill(a, h, 23);
+    await as("anon", null, () => rpc("create_claim", [a.player_token, cells[23], h.player_code]));
+    assert.equal((await pollOf(a)).me.correct, 23);
+    await expectErr("CARD_INCOMPLETE", submit(a));
+    assert.equal((await pollOf(a)).me.submitted_at, null);
+    // 24th confirmed -> ok, and the poll counts it
+    const last = (await pollOf(a)).board.find((c) => c.status === "pending")!;
+    await as("anon", null, () => rpc("respond_claim", [h.player_token, last.claim_id, true]));
+    assert.equal((await pollOf(a)).me.correct, 24);
+    assert.equal((await submit(a)).correct, 24);
+    // existing checks keep their place: second submit is ALREADY_SUBMITTED, not CARD_INCOMPLETE
+    await expectErr("ALREADY_SUBMITTED", submit(a));
+    // setting off: partial submit works
+    await fill(o, oh, 3);
+    assert.equal((await submit(o)).correct, 3);
+    // a player with nothing confirmed also can't submit with the setting on
+    await expectErr("CARD_INCOMPLETE", submit(h));
+    ok("submit_requires_full_card: 23 confirmed -> CARD_INCOMPLETE (pending don't count), 24 -> ok, off -> partial ok; poll exposes it; create/update store it");
   }
 
   console.log(`\n${passed} checks passed`);

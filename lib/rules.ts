@@ -7,6 +7,8 @@ export interface RulesInput {
   lines_to_win: number;
   require_full_card: boolean;
   allow_username_claims: boolean;
+  /** Submit only with 24 confirmed squares (0019). Optional: defaults to off. */
+  submit_requires_full_card?: boolean;
 }
 
 export interface RulesSection {
@@ -61,6 +63,9 @@ export function buildRules(s: RulesInput): RulesSection[] {
     if (s.require_full_card) win.push("Only full cards (all 24 squares) can win a prize.");
   }
   win.push(`There ${s.winners_count === 1 ? "is" : "are"} ${plural(s.winners_count, "winner")}. You need at least one confirmed square to win.`);
+  if (s.submit_requires_full_card) {
+    win.push("You can only submit once all 24 squares are confirmed. The Submit button unlocks when your card is full, and submitting locks your board.");
+  }
   if (s.ranking_mode !== "lines") {
     win.push("Done early? Submit your board. Your time is when you submit, so submitting early helps break ties. You can't change the board afterwards.");
   } else {

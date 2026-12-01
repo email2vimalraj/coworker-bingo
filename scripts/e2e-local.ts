@@ -69,6 +69,7 @@ async function main() {
     p_winners_count: 2,
     p_max_squares_per_coworker: 1,
     p_prompts: DEFAULT_PROMPTS.slice(0, 24),
+    p_submit_requires_full_card: false, // B submits a partial board below
   });
   check("create_session", !created.error && !!created.data?.code, created.error);
   const longName = await rpc(admin, "create_session", { p_name: "n".repeat(101), p_duration_seconds: 300, p_ranking_mode: "correct_then_time", p_require_full_card: false, p_winners_count: 1, p_max_squares_per_coworker: 1, p_prompts: DEFAULT_PROMPTS.slice(0, 24) });
@@ -436,6 +437,58 @@ async function main() {
     await admin.from("sessions").delete().in("id", [off.sess.data.id, on.sess.data.id]);
   }
 
+  // ---- Submit only with a full card (0019) ----
+  {
+    const base = {
+      p_name: "E2E full card", p_duration_seconds: 300, p_ranking_mode: "correct_then_time",
+      p_require_full_card: false, p_winners_count: 1, p_max_squares_per_coworker: 24,
+      p_prompts: DEFAULT_PROMPTS.slice(0, 24),
+    };
+    const cells = Array.from({ length: 25 }, (_, i) => i).filter((i) => i !== 12);
+    const mk = async (extra: Record<string, unknown>) => {
+      const sess = await rpc<{ id: string; code: string }>(admin, "create_session", { ...base, ...extra });
+      const pa = await rpc<{ player_token: string; player_code: string }>(anon, "join_session", { p_code: sess.data.code, p_full_name: "Fulla", p_email: "fulla@example.com" });
+      const pb = await rpc<{ player_token: string; player_code: string }>(anon, "join_session", { p_code: sess.data.code, p_full_name: "Fullb", p_email: "fullb@example.com" });
+      await rpc(admin, "start_session", { p_session_id: sess.data.id });
+      return { sess, pa, pb };
+    };
+    const fillCells = async (t: { pa: { data: { player_token: string } }; pb: { data: { player_code: string; player_token: string } } }, list: number[]) => {
+      for (const cell of list) {
+        const cl = await rpc<{ claim_id: string }>(anon, "create_claim", { p_token: t.pa.data.player_token, p_cell_index: cell, p_coworker_code: t.pb.data.player_code });
+        await rpc(anon, "respond_claim", { p_token: t.pb.data.player_token, p_claim_id: cl.data.claim_id, p_accept: true });
+      }
+    };
+    const on = await mk({}); // default: on
+    const onPoll0 = await rpc<{ session: { submit_requires_full_card: boolean } }>(anon, "player_poll", { p_token: on.pa.data.player_token });
+    check("full card: default on, poll exposes submit_requires_full_card=true", onPoll0.data?.session.submit_requires_full_card === true, onPoll0.data?.session);
+    await fillCells(on, cells.slice(0, 23));
+    await rpc(anon, "create_claim", { p_token: on.pa.data.player_token, p_cell_index: cells[23], p_coworker_code: on.pb.data.player_code }); // pending
+    const early = await rpc(anon, "submit_board", { p_token: on.pa.data.player_token });
+    check("full card: 23 confirmed + 1 pending -> CARD_INCOMPLETE", early.error?.includes("CARD_INCOMPLETE") ?? false, early.error);
+    const pb = await poll(on.pb.data.player_token);
+    await rpc(anon, "respond_claim", { p_token: on.pb.data.player_token, p_claim_id: pb.incoming[0].claim_id, p_accept: true });
+    const full = await rpc<{ correct: number }>(anon, "submit_board", { p_token: on.pa.data.player_token });
+    check("full card: 24 confirmed -> submit ok", !full.error && full.data?.correct === 24, full.error ?? full.data);
+
+    const off = await mk({ p_submit_requires_full_card: false });
+    const offPoll = await rpc<{ session: { submit_requires_full_card: boolean } }>(anon, "player_poll", { p_token: off.pa.data.player_token });
+    check("full card: poll exposes submit_requires_full_card=false", offPoll.data?.session.submit_requires_full_card === false, offPoll.data?.session);
+    await fillCells(off, cells.slice(0, 2));
+    const part = await rpc<{ correct: number }>(anon, "submit_board", { p_token: off.pa.data.player_token });
+    check("full card: setting off -> partial submit ok", !part.error && part.data?.correct === 2, part.error ?? part.data);
+
+    // update_session in the lobby stores it
+    const lobby = await rpc<{ id: string; code: string }>(admin, "create_session", base);
+    const upd = await rpc(admin, "update_session", {
+      p_session_id: lobby.data.id, p_name: "E2E full card", p_duration_seconds: 300, p_ranking_mode: "correct_then_time",
+      p_require_full_card: false, p_winners_count: 1, p_max_squares_per_coworker: 24, p_allowed_email_domains: [],
+      p_prompts: DEFAULT_PROMPTS.slice(0, 24), p_submit_requires_full_card: false,
+    });
+    const row = await admin.from("sessions").select("submit_requires_full_card").eq("id", lobby.data.id).single();
+    check("full card: update_session stores the flag", !upd.error && row.data?.submit_requires_full_card === false, upd.error ?? row.error?.message);
+    await admin.from("sessions").delete().in("id", [on.sess.data.id, off.sess.data.id, lobby.data.id]);
+  }
+
   // ---- Item 6: bingo lines mode ----
   {
     const lc = await rpc<{ id: string; code: string }>(admin, "create_session", {
@@ -466,6 +519,7 @@ async function main() {
       p_name: "E2E pause", p_duration_seconds: 300, p_ranking_mode: "correct_then_time",
       p_require_full_card: false, p_winners_count: 1, p_max_squares_per_coworker: 1,
       p_prompts: DEFAULT_PROMPTS.slice(0, 24),
+      p_submit_requires_full_card: false, // Buddy submits a partial board while paused
     });
     await rpc(admin, "start_session", { p_session_id: ps.data.id });
     const x = await rpc<{ player_token: string; player_code: string }>(anon, "join_session", { p_code: ps.data.code, p_full_name: "Pauser", p_email: "pauser@example.com" });

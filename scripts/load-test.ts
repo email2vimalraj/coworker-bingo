@@ -79,11 +79,11 @@ function pct(sorted: number[], p: number): number {
 }
 
 interface Poll {
-  session: { status: string; ends_at: string | null };
+  session: { status: string; ends_at: string | null; submit_requires_full_card?: boolean };
   server_now: string;
   board: { cell_index: number; is_free: boolean; status: string | null }[];
   incoming: { claim_id: string }[];
-  me: { submitted_at: string | null };
+  me: { submitted_at: string | null; correct: number };
 }
 interface Bot {
   i: number;
@@ -115,9 +115,11 @@ async function runBot(bot: Bot, deadline: number) {
       for (const inc of p.incoming) {
         await call(bot.sb, "respond_claim", { p_token: bot.token, p_claim_id: inc.claim_id, p_accept: Math.random() < ACCEPT_RATE });
       }
+      // With "submit needs a full card" on (the default), a bot can only submit once it has 24 confirmed squares.
+      const maySubmit = !p.session.submit_requires_full_card || p.me.correct >= 24;
       if (status === "live" && !p.me.submitted_at && !submitted) {
         const left = p.session.ends_at ? new Date(p.session.ends_at).getTime() - new Date(p.server_now).getTime() : Infinity;
-        if (left < 20_000 || Date.now() > deadline - 20_000) {
+        if (maySubmit && (left < 20_000 || Date.now() > deadline - 20_000)) {
           submitted = (await call(bot.sb, "submit_board", { p_token: bot.token })) !== null;
         } else if (Date.now() - lastClaim > CLAIM_EVERY_MS && bots.length > 1) {
           lastClaim = Date.now();

@@ -39,6 +39,7 @@ function HelpSheet({ onClose }: { onClose: () => void }) {
     lines_to_win: s.lines_to_win,
     require_full_card: !!s.require_full_card,
     allow_username_claims: s.allow_username_claims !== false,
+    submit_requires_full_card: s.submit_requires_full_card === true,
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

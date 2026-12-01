@@ -883,6 +883,7 @@ async function run() {
     p_allowed_email_domains: [],
     p_lines_to_win: 1,
     p_allow_username_claims: true,
+    p_submit_requires_full_card: false, // bots submit partial boards
   }, "create_session");
   if (!created) throw new Error(`create_session failed: ${[...failureSamples.keys()].join(", ") || "see error codes"}`);
   sessionId = created.id;
